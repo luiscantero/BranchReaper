@@ -30,7 +30,7 @@ export class Actions {
     private readonly model: Model,
     private readonly coordinator: WindowCoordinator | undefined,
     private readonly log: Logger & { show(): void },
-    private readonly onChanged: () => void,
+    private readonly onChanged: (results: ReapResult[]) => void,
   ) {}
 
   /** `Branch Reaper: Delete Branch…`: pick a branch, or delete `args.branch` directly. */
@@ -317,7 +317,7 @@ export class Actions {
     const problems = results.some((r) => r.leftovers.length > 0 || r.errors.length > 0 || !r.branchDeleted);
     const show = problems ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
     void show(`Branch Reaper: ${message}`, "Show Log").then((action) => action && this.log.show());
-    this.onChanged();
+    this.onChanged(results);
     return { results, skipped, message };
   }
 }

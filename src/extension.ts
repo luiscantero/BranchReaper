@@ -75,7 +75,10 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration("branchReaper") && scheduleRefresh()),
   );
 
-  const actions = new Actions(model, coordinator, log, () => tree.refresh());
+  const actions = new Actions(model, coordinator, log, (results) => {
+    tree.forget(results.filter((r) => r.branchDeleted).map((r) => ({ repoKey: r.repo.key, branch: r.branch })));
+    tree.refresh();
+  });
   const guard =
     <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
     async (...args: A): Promise<R | undefined> => {

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The Branches & Worktrees view keeps its items while it reloads and swaps them once the new list is ready, so a Delete click during a refresh (for example right after the window opens) no longer opens the branch picker instead.
+- Deleted branches disappear from the Branches & Worktrees view right away instead of after the reload.
 
 ## 0.2.4
 

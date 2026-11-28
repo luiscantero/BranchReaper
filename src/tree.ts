@@ -34,6 +34,9 @@ export class BranchTree implements vscode.TreeDataProvider<Node> {
   private reloadAgain = false;
   /** Checked branches, kept across refreshes while they can still be deleted. */
   private readonly checked = new Set<string>();
+  /** Deleted branches, hidden until a list loaded after their deletion replaces the shown one. */
+  private readonly deleted = new Map<string, number>();
+  private loadsStarted = 0;
 
   constructor(
     private readonly model: Model,
@@ -75,6 +78,24 @@ export class BranchTree implements vscode.TreeDataProvider<Node> {
     return this.checked.size;
   }
 
+  /** Removes deleted branches from the view at once, without waiting for the reload. */
+  forget(branches: readonly { repoKey: string; branch: string }[]) {
+    if (branches.length === 0) {
+      return;
+    }
+    for (const { repoKey, branch } of branches) {
+      const key = `${repoKey}\0${branch}`;
+      this.deleted.set(key, this.loadsStarted);
+      this.checked.delete(key);
+    }
+    this.checkedChanged.fire(this.checked.size);
+    this.changed.fire(undefined);
+  }
+
+  private visible(entries: BranchEntry[]): BranchEntry[] {
+    return this.deleted.size === 0 ? entries : entries.filter((e) => !this.deleted.has(entryKey(e)));
+  }
+
   /** Applies checkbox changes; checking a group checks all of its branches. */
   setChecked(changes: readonly (readonly [Node, vscode.TreeItemCheckboxState])[]) {
     for (const [node, state] of changes) {
@@ -111,7 +132,7 @@ export class BranchTree implements vscode.TreeDataProvider<Node> {
   }
 
   async checkedEntries(): Promise<BranchEntry[]> {
-    return (await this.currentSnapshots()).flatMap((s) => this.model.entries(s)).filter((e) => this.checked.has(entryKey(e)));
+    return (await this.currentSnapshots()).flatMap((s) => this.visible(this.model.entries(s))).filter((e) => this.checked.has(entryKey(e)));
   }
 
   private currentSnapshots(): Promise<RepoSnapshot[]> {
@@ -120,7 +141,14 @@ export class BranchTree implements vscode.TreeDataProvider<Node> {
   }
 
   private load(): Promise<RepoSnapshot[]> {
+    const id = ++this.loadsStarted;
     return this.model.snapshots().then((snapshots) => {
+      // This list was read after those deletions, so it no longer has them.
+      for (const [key, deletedAt] of [...this.deleted]) {
+        if (deletedAt < id) {
+          this.deleted.delete(key);
+        }
+      }
       // Forget checked branches that no longer exist or can no longer be deleted.
       const deletable = new Set(
         snapshots
@@ -257,7 +285,7 @@ export class BranchTree implements vscode.TreeDataProvider<Node> {
   }
 
   private groups(snapshot: RepoSnapshot): Node[] {
-    const entries = this.model.entries(snapshot);
+    const entries = this.visible(this.model.entries(snapshot));
     const groups: Record<GroupKind, BranchEntry[]> = { merged: [], unmerged: [], refused: [] };
     for (const entry of entries) {
       if ("refused" in entry.result) {
