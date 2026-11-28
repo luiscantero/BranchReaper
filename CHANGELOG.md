@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The Branches & Worktrees view keeps its items while it reloads and swaps them once the new list is ready, so a Delete click during a refresh (for example right after the window opens) no longer opens the branch picker instead.
+
 ## 0.2.4
 
 - `preview/**` is a default target branch, so pull requests into branches such as `preview/v1.6.x/2612` count as merged.

@@ -31,7 +31,7 @@ export async function activate(context: vscode.ExtensionContext) {
   }
 
   const model = new Model(log);
-  const tree = new BranchTree(model);
+  const tree = new BranchTree(model, "branchReaper.branches");
   const view = vscode.window.createTreeView("branchReaper.branches", {
     treeDataProvider: tree,
     canSelectMany: true,
@@ -102,7 +102,12 @@ export async function activate(context: vscode.ExtensionContext) {
       guard(async (node?: Node, selected?: Node[]) => {
         const nodes = selected && selected.length > 0 ? selected : node ? [node] : [...view.selection];
         const entries = nodes.flatMap((n) => (n.kind === "branch" ? [n.entry] : []));
-        return entries.length > 0 ? actions.deleteEntries(entries) : actions.deleteBranch();
+        if (entries.length === 0) {
+          // The view only passes no item when it was redrawn under the click.
+          void vscode.window.setStatusBarMessage("$(sync) Branch Reaper: the list was being updated, click Delete again.", 5000);
+          return undefined;
+        }
+        return actions.deleteEntries(entries);
       }),
     ),
     vscode.commands.registerCommand(

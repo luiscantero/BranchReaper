@@ -29,14 +29,46 @@ export class BranchTree implements vscode.TreeDataProvider<Node> {
   /** Fires the number of checked branches. */
   readonly onDidChangeChecked = this.checkedChanged.event;
   private snapshots?: Promise<RepoSnapshot[]>;
+  /** A reload in the background; the shown items stay valid until it completes. */
+  private reloading?: Promise<RepoSnapshot[]>;
+  private reloadAgain = false;
   /** Checked branches, kept across refreshes while they can still be deleted. */
   private readonly checked = new Set<string>();
 
-  constructor(private readonly model: Model) {}
+  constructor(
+    private readonly model: Model,
+    private readonly viewId?: string,
+  ) {}
 
+  /**
+   * Reloads the branches. Firing a change makes VS Code forget the shown items until
+   * `getChildren` returns, and a click on an item's button then reaches its command without the
+   * item; so the list is loaded first and the items are swapped once it is ready.
+   */
   refresh() {
-    this.snapshots = undefined;
-    this.changed.fire(undefined);
+    if (!this.snapshots) {
+      this.changed.fire(undefined);
+      return;
+    }
+    if (this.reloading) {
+      this.reloadAgain = true;
+      return;
+    }
+    const next = this.load();
+    this.reloading = next;
+    const done = () => {
+      this.reloading = undefined;
+      this.snapshots = next;
+      this.changed.fire(undefined);
+      if (this.reloadAgain) {
+        this.reloadAgain = false;
+        this.refresh();
+      }
+    };
+    next.then(done, done);
+    if (this.viewId) {
+      void vscode.window.withProgress({ location: { viewId: this.viewId } }, () => next.catch(() => undefined));
+    }
   }
 
   get checkedCount(): number {
@@ -83,7 +115,12 @@ export class BranchTree implements vscode.TreeDataProvider<Node> {
   }
 
   private currentSnapshots(): Promise<RepoSnapshot[]> {
-    this.snapshots ??= this.model.snapshots().then((snapshots) => {
+    this.snapshots ??= this.load();
+    return this.snapshots;
+  }
+
+  private load(): Promise<RepoSnapshot[]> {
+    return this.model.snapshots().then((snapshots) => {
       // Forget checked branches that no longer exist or can no longer be deleted.
       const deletable = new Set(
         snapshots
@@ -102,7 +139,6 @@ export class BranchTree implements vscode.TreeDataProvider<Node> {
       }
       return snapshots;
     });
-    return this.snapshots;
   }
 
   getTreeItem(node: Node): vscode.TreeItem {
