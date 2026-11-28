@@ -112,12 +112,9 @@ async function isContentMergedInto(git: Git, cwd: string, target: TargetBranch, 
   }
   let merged = false;
   if (mergeTreeSupported) {
-    const r = await git.run(cwd, ["merge-tree", "--write-tree", "--no-messages", target.sha, sha], { quiet: true });
-    if (r.code === 0 || r.code === 1) {
-      merged = isContentMerged(r.code, r.stdout, target.tree);
-    } else {
-      // Git before 2.38: fall back to an empty tree diff.
-      mergeTreeSupported = false;
+    merged = (await mergesInto(git, cwd, target.sha, target.tree, sha)) ?? false;
+    if (!merged && mergeTreeSupported) {
+      merged = await isSquashedInto(git, cwd, target, sha);
     }
   }
   if (!mergeTreeSupported) {
@@ -125,6 +122,61 @@ async function isContentMergedInto(git: Git, cwd: string, target: TargetBranch, 
   }
   contentMergedCache.set(key, merged);
   return merged;
+}
+
+/** Whether merging `sha` into `commit` leaves its tree unchanged; `undefined` before Git 2.38. */
+async function mergesInto(git: Git, cwd: string, commit: string, tree: string, sha: string): Promise<boolean | undefined> {
+  const r = await git.run(cwd, ["merge-tree", "--write-tree", "--no-messages", commit, sha], { quiet: true });
+  if (r.code !== 0 && r.code !== 1) {
+    // Git before 2.38: fall back to an empty tree diff.
+    mergeTreeSupported = false;
+    return undefined;
+  }
+  return isContentMerged(r.code, r.stdout, tree);
+}
+
+const MAX_SQUASH_CANDIDATES = 10;
+
+/**
+ * Whether one of the target's commits since the branch's last commit contains the branch: its
+ * squash merge, when later commits changed the same lines and merging into the target's tip
+ * would conflict. Candidates change every file the branch changes.
+ */
+async function isSquashedInto(git: Git, cwd: string, target: TargetBranch, sha: string): Promise<boolean> {
+  const base = (await git.run(cwd, ["merge-base", target.sha, sha], { quiet: true })).stdout.trim();
+  if (!base) {
+    return false;
+  }
+  const files = (await git.run(cwd, ["diff", "-z", "--name-only", "--no-renames", base, sha], { quiet: true })).stdout.split("\0").filter(Boolean);
+  if (files.length === 0) {
+    return false;
+  }
+  const since = (await git.run(cwd, ["log", "-1", "--format=%ct", sha], { quiet: true })).stdout.trim();
+  // Windows limits the command line, so many files are matched below instead of in a pathspec.
+  const pathspec = files.length <= 100 ? ["--", ...files.map((f) => `:(literal)${f}`)] : [];
+  const log = await git.run(
+    cwd,
+    ["-c", "core.quotePath=false", "log", "--format=%x01%H %T", "--name-only", "--no-renames", `--since=${since}`, `${base}..${target.sha}`, ...pathspec],
+    { quiet: true },
+  );
+  if (log.code !== 0) {
+    return false;
+  }
+  const candidates = log.stdout
+    .split("\x01")
+    .map((record) => {
+      const [head, ...names] = record.split(/\r?\n/);
+      const [commit, tree] = head.trim().split(" ");
+      return { commit, tree, names: new Set(names.filter(Boolean)) };
+    })
+    .filter((c) => c.commit && c.tree && files.every((f) => c.names.has(f)))
+    .slice(0, MAX_SQUASH_CANDIDATES);
+  for (const candidate of candidates) {
+    if (await mergesInto(git, cwd, candidate.commit, candidate.tree, sha)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

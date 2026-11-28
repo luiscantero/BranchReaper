@@ -114,6 +114,13 @@ suite("merged detection", () => {
       git(repo, "merge", "-q", "--squash", "squashed");
       git(repo, "commit", "-q", "-m", "Squashed (#1)");
       commit(repo, "later.txt", "later\n", "later work on main");
+      // reedited: squash-merged, then main changed the same line, so merging it now conflicts.
+      git(repo, "checkout", "-q", "-b", "reedited");
+      commit(repo, "shared.txt", "from branch\n", "reedit work");
+      git(repo, "checkout", "-q", "main");
+      git(repo, "merge", "-q", "--squash", "reedited");
+      git(repo, "commit", "-q", "-m", "Reedited (#5)");
+      commit(repo, "shared.txt", "changed again on main\n", "later edit of the same line");
       git(repo, "push", "-q", "origin", "main");
       // behind: its upstream moved on elsewhere (overriding the local change), then was squash-merged.
       git(repo, "checkout", "-q", "-b", "behind");
@@ -200,6 +207,7 @@ suite("merged detection", () => {
         merged: "merged",
         // The local preview branch lags behind origin/preview; it is not "merged" into itself.
         preview: "unmerged",
+        reedited: "squashMerged",
         review: "merged",
         squashed: "squashMerged",
         unmerged: "unmerged",

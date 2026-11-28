@@ -44,7 +44,8 @@ or terminal that still used it, and only then deleting the branch.
   3. or, optionally, whose changes are already in one of those branches (empty tree diff, or a
      merge that would not change it). The status then says where, for example *merged (squash)
      into release/1.5*. A branch that is only behind its upstream (for example, the pull request
-     was updated from another clone) is also checked using the upstream's tip.
+     was updated from another clone) is also checked using the upstream's tip. If later commits
+     on the target changed the same lines, the squash commit itself is found and checked instead.
 
   New branches are not offered: a branch whose reflog shows it never moved since it was created
   from `HEAD`, the default branch or a target branch has no commits of its own yet, even though
