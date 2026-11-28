@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import { BRANCH_FORMAT, BranchRef, MergeStatus, isContentMerged, mergeStatus, parseBranches, upstreamToCheck } from "./branches";
+import { BRANCH_FORMAT, BranchRef, MergeStatus, isContentMerged, mergeStatus, parseBranches, unmovedSince, upstreamToCheck } from "./branches";
 import { Git } from "./git";
 import { nativePath, pathKey } from "./paths";
 import { Worktree, parseWorktreeList } from "./porcelain";
@@ -127,6 +127,26 @@ async function isContentMergedInto(git: Git, cwd: string, target: TargetBranch, 
   return merged;
 }
 
+/**
+ * The branch has no commits of its own: its reflog shows it never moved since it was created.
+ * Checking out someone else's remote branch (`git switch feature`) also creates an unmoved branch,
+ * but that one carries the remote branch's commits, so it is not new.
+ */
+async function isNewBranch(repo: RepoInfo, branch: BranchRef, remotes: readonly string[], isTarget: (name: string) => boolean): Promise<boolean> {
+  let reflog: string;
+  try {
+    reflog = await fs.promises.readFile(path.join(repo.commonDir, "logs", "refs", "heads", ...branch.name.split("/")), "utf8");
+  } catch {
+    return false;
+  }
+  const from = unmovedSince(reflog, branch.sha)?.replace(/^refs\/remotes\//, "");
+  if (from === undefined) {
+    return false;
+  }
+  const remote = remotes.find((r) => from.startsWith(`${r}/`));
+  return !remote || isTarget(from.slice(remote.length + 1));
+}
+
 /** Runs `fn` for every item, at most `limit` at a time. */
 async function forEachLimited<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>) {
   const queue = [...items];
@@ -206,6 +226,7 @@ export async function loadSnapshot(git: Git, repo: RepoInfo, options: LoadOption
   const { base, defaultRemote } = await findBase(git, cwd, remotes);
   const merged = new Set<string>();
   const contentMerged = new Set<string>();
+  const fresh = new Set<string>();
   const mergedInto = new Map<string, string>();
   if (base) {
     const targets = await findTargets(git, cwd, base, options.targetBranches);
@@ -250,7 +271,16 @@ export async function loadSnapshot(git: Git, repo: RepoInfo, options: LoadOption
         },
       );
     }
+    await forEachLimited(
+      branches.filter((b) => merged.has(b.name) || contentMerged.has(b.name)),
+      8,
+      async (branch) => {
+        if (await isNewBranch(repo, branch, remotes, (name) => name === base.name || protectedBy(name, options.targetBranches) !== undefined)) {
+          fresh.add(branch.name);
+        }
+      },
+    );
   }
-  const statuses = new Map(branches.map((b) => [b.name, mergeStatus(b, merged, contentMerged)] as const));
+  const statuses = new Map(branches.map((b) => [b.name, mergeStatus(b, merged, contentMerged, fresh)] as const));
   return { repo, worktrees, branches, statuses, mergedInto, base, remotes, defaultRemote, remoteBranches };
 }

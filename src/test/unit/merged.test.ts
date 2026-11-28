@@ -1,7 +1,7 @@
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
-import { BranchRef, isContentMerged, mergeStatus, parseBranches, relativeAge, shortBranchLabels } from "../../branches";
+import { BranchRef, isContentMerged, mergeStatus, parseBranches, relativeAge, shortBranchLabels, unmovedSince } from "../../branches";
 import { Git, Logger } from "../../git";
 import { shortPath } from "../../paths";
 import { planDeletion, PlanInput } from "../../plan";
@@ -42,6 +42,8 @@ suite("merged detection", () => {
     assert.strictEqual(mergeStatus({ name: "g", upstreamGone: true }, merged, content), "gone");
     assert.strictEqual(mergeStatus({ name: "s", upstreamGone: false }, merged, content), "squashMerged");
     assert.strictEqual(mergeStatus({ name: "u", upstreamGone: false }, merged, content), "unmerged");
+    assert.strictEqual(mergeStatus({ name: "m", upstreamGone: false }, merged, content, new Set(["m", "u"])), "new");
+    assert.strictEqual(mergeStatus({ name: "u", upstreamGone: false }, merged, content, new Set(["m", "u"])), "unmerged");
   });
 
   test("shortPath keeps the root and the folder name", () => {
@@ -80,6 +82,18 @@ suite("merged detection", () => {
     assert.strictEqual(isContentMerged(0, "def\n", "abc"), false);
     assert.strictEqual(isContentMerged(1, "abc\nconflict info", "abc"), false);
     assert.strictEqual(isContentMerged(0, "", ""), false);
+  });
+
+  test("unmovedSince needs a creation entry and no move since", () => {
+    const zero = "0".repeat(40);
+    const a = "a".repeat(40);
+    const b = "b".repeat(40);
+    const entry = (old: string, next: string, message: string) => `${old} ${next} Test <t@e> 1700000000 +0100\t${message}\n`;
+    assert.strictEqual(unmovedSince(entry(zero, a, "branch: Created from HEAD"), a), "HEAD");
+    assert.strictEqual(unmovedSince(entry(zero, a, "branch: Created from origin/x") + entry(a, a, "Branch: renamed refs/heads/y to refs/heads/z"), a), "origin/x");
+    assert.strictEqual(unmovedSince(entry(zero, a, "branch: Created from HEAD") + entry(a, b, "commit: work"), b), undefined);
+    assert.strictEqual(unmovedSince(entry(zero, a, "clone: from https://example.com/r.git"), a), undefined);
+    assert.strictEqual(unmovedSince("", a), undefined);
   });
 
   test("detects merged, squash-merged, gone and unmerged branches in a real repository", async function () {
@@ -155,6 +169,19 @@ suite("merged detection", () => {
       git(repo, "merge", "-q", "--no-ff", "-m", "Merge fix", "into-release");
       git(repo, "push", "-q", "origin", "HEAD:release/1.0");
       git(repo, "checkout", "-q", "main");
+      // fresh: just created, no commits of its own.
+      git(repo, "branch", "fresh");
+      // review: someone else's pull request branch, checked out after it was merged into main.
+      git(repo, "checkout", "-q", "-b", "tmp-review");
+      commit(repo, "review.txt", "r\n", "review work");
+      git(repo, "push", "-q", "origin", "tmp-review:review");
+      git(repo, "checkout", "-q", "main");
+      git(repo, "merge", "-q", "--ff-only", "tmp-review");
+      git(repo, "push", "-q", "origin", "main");
+      git(repo, "branch", "-q", "-D", "tmp-review");
+      git(repo, "fetch", "-q");
+      git(repo, "checkout", "-q", "review");
+      git(repo, "checkout", "-q", "main");
 
       const gitRunner = new Git("git", quiet);
       const info = await resolveRepo(gitRunner, repo);
@@ -165,6 +192,7 @@ suite("merged detection", () => {
       assert.deepStrictEqual(Object.fromEntries(withSquash.statuses), {
         ahead: "unmerged",
         behind: "squashMerged",
+        fresh: "new",
         gone: "gone",
         "into-preview": "squashMerged",
         "into-release": "merged",
@@ -172,6 +200,7 @@ suite("merged detection", () => {
         merged: "merged",
         // The local preview branch lags behind origin/preview; it is not "merged" into itself.
         preview: "unmerged",
+        review: "merged",
         squashed: "squashMerged",
         unmerged: "unmerged",
       });

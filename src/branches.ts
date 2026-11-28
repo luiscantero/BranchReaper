@@ -66,17 +66,23 @@ export function upstreamToCheck(branch: Pick<BranchRef, "upstream" | "upstreamGo
 /**
  * - `merged`: reachable from the default branch (`git branch --merged`).
  * - `squashMerged`: not an ancestor, but its changes are already in the default branch.
+ * - `new`: would count as merged, but has no commits of its own yet (just created, for example
+ *   by an agent session that has not committed yet).
  * - `gone`: the upstream branch was deleted on the remote (typically after a merge), but its
  *   changes were not found in the default branch, so it needs a closer look.
  * - `unmerged`: anything else.
  */
-export type MergeStatus = "merged" | "gone" | "squashMerged" | "unmerged";
+export type MergeStatus = "merged" | "gone" | "squashMerged" | "new" | "unmerged";
 
 export function mergeStatus(
   branch: Pick<BranchRef, "name" | "upstreamGone">,
   merged: ReadonlySet<string>,
   contentMerged: ReadonlySet<string>,
+  fresh: ReadonlySet<string> = new Set(),
 ): MergeStatus {
+  if (fresh.has(branch.name) && (merged.has(branch.name) || contentMerged.has(branch.name))) {
+    return "new";
+  }
   if (merged.has(branch.name)) {
     return "merged";
   }
@@ -89,9 +95,30 @@ export function mergeStatus(
   return "unmerged";
 }
 
+/**
+ * The ref a branch was created from, when its reflog shows that it never moved since: still at
+ * the commit it was created on. `undefined` when it moved, or when there is no creation entry
+ * (no reflog, an expired one, or a clone).
+ */
+export function unmovedSince(reflog: string, sha: string): string | undefined {
+  const entries = reflog
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => {
+      const [head, message = ""] = line.split("\t");
+      const [, next] = head.split(" ");
+      return { next, message };
+    });
+  const created = /^branch: Created from (.+)$/.exec(entries[0]?.message ?? "");
+  if (!created || entries.some((e) => e.next !== sha)) {
+    return undefined;
+  }
+  return created[1].trim();
+}
+
 /** Candidates for Clean Up Merged Branches (merged, squash-merged or upstream gone). */
 export function isMergedStatus(status: MergeStatus): boolean {
-  return status !== "unmerged";
+  return status !== "unmerged" && status !== "new";
 }
 
 /** The branch's changes are in the default branch, so deleting it loses nothing. */
@@ -114,6 +141,8 @@ export function describeStatus(status: MergeStatus, into?: string): string {
       return "upstream gone";
     case "squashMerged":
       return `merged (squash)${suffix}`;
+    case "new":
+      return "new";
     case "unmerged":
       return "unmerged";
   }

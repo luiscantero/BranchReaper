@@ -18,8 +18,9 @@ or terminal that still used it, and only then deleting the branch.
   upstream gone*, newest last commit first. Each item shows
   - the branch name and the age of its last commit,
   - its worktrees and their paths, with a lock icon for locked worktrees,
-  - its merge status: *merged*, *merged (squash)*, *upstream gone* (the remote branch was deleted,
-    but its changes were not found in the default branch) or *unmerged*.
+  - its merge status: *merged*, *merged (squash)*, *new* (no commits of its own yet, for example
+    just created for an agent session), *upstream gone* (the remote branch was deleted, but its
+    changes were not found in the default branch) or *unmerged*.
 
   The list opens instantly with the branches loaded last time and updates while it is open.
 
@@ -45,6 +46,10 @@ or terminal that still used it, and only then deleting the branch.
      into release/1.5*. A branch that is only behind its upstream (for example, the pull request
      was updated from another clone) is also checked using the upstream's tip.
 
+  New branches are not offered: a branch whose reflog shows it never moved since it was created
+  from `HEAD`, the default branch or a target branch has no commits of its own yet, even though
+  `git branch --merged` lists it.
+
   All branches are checked (newest first), except those with a worktree that has uncommitted
   changes (it may belong to an agent session that is still running) and those whose upstream is
   gone but whose changes were not found in the default branch. Uncheck the ones to keep.
@@ -54,9 +59,10 @@ or terminal that still used it, and only then deleting the branch.
   upstream gone* and *Protected or in use*, newest last commit first, with merge status, last
   commit age, worktrees and lock state. Long branch names are shortened to their last segment
   (`users/luis/new-feature` shows as `new-feature`, with more segments if two branches would
-  look alike); hover a branch to see its full name, upstream and worktrees. Branches whose
-  upstream is gone are under *Unmerged* on purpose: their changes were not found in the default
-  branch, so check them before deleting.
+  look alike); hover a branch to see its full name, upstream and worktrees. New branches and
+  branches whose upstream is gone are under *Unmerged* on purpose: a new branch may be about to
+  get its first commit, and a gone branch's changes were not found in the default branch, so
+  check them before deleting.
   - **Check** merged branches to delete (checking the *Merged* group checks all of them, as does
     the toolbar's *Check All Merged Branches*), then click **Delete Checked Branches** in the
     toolbar: one confirmation for all of them. The view's title shows how many are checked.
