@@ -134,7 +134,10 @@ export async function activate(context: vscode.ExtensionContext) {
       "branchReaper.deleteRepositoryBranch",
       guard((sourceControl?: { rootUri?: vscode.Uri }) => actions.deleteRepositoryBranch(sourceControl)),
     ),
-    vscode.commands.registerCommand("branchReaper.refresh", () => tree.refresh()),
+    vscode.commands.registerCommand(
+      "branchReaper.refresh",
+      guard(() => actions.refresh("branchReaper.branches")),
+    ),
     vscode.commands.registerCommand("branchReaper.revealWorktree", (node?: Node) => {
       if (node?.kind === "worktree") {
         void vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(path.normalize(node.worktree.path)), { forceNewWindow: true });

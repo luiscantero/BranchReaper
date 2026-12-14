@@ -74,6 +74,18 @@ suite("Branch Reaper: delete branch", () => {
     await config().update("deleteRemote", "always", vscode.ConfigurationTarget.Global);
   });
 
+  test("Refresh fetches branches pushed from another clone", async () => {
+    const other = path.join(root, "other-clone");
+    git(root, "clone", "-q", git(repo, "remote", "get-url", "origin"), other);
+    git(other, "push", "-q", "origin", "HEAD:refs/heads/pushed-elsewhere");
+    assert.strictEqual(git(repo, "branch", "-r", "--list", "origin/pushed-elsewhere"), "");
+
+    await vscode.commands.executeCommand("branchReaper.refresh");
+
+    assert.notStrictEqual(git(repo, "branch", "-r", "--list", "origin/pushed-elsewhere"), "");
+    git(other, "push", "-q", "origin", "--delete", "pushed-elsewhere");
+  });
+
   test("deletes a branch with two worktrees, one of them locked and dirty", async () => {
     const wt1 = path.join(worktreesDir, "wt1");
     const wt2 = path.join(worktreesDir, "wt2");

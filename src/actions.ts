@@ -184,25 +184,47 @@ export class Actions {
     quickPick.dispose();
     return picked;
   }
+  private fetching?: Promise<void>;
+
+  /**
+   * `Branch Reaper: Refresh`: fetches first, since a user who refreshes is usually wondering why
+   * a merged pull request's branch is not shown as merged yet. Refreshes after git changes in the
+   * window stay local.
+   */
+  async refresh(viewId: string): Promise<void> {
+    this.fetching ??= Promise.resolve(vscode.window.withProgress({ location: { viewId } }, async () => this.fetch(await this.model.repos()))).finally(
+      () => (this.fetching = undefined),
+    );
+    await this.fetching;
+    this.onChanged([]);
+  }
+
+  /** `git fetch --prune` in every repository with a remote; a failure only warns. */
+  private async fetch(repos: RepoInfo[], report?: (message: string) => void): Promise<void> {
+    const git = await this.model.git();
+    for (const repo of repos) {
+      report?.(`Fetching ${repo.name}…`);
+      const remotes = (await git.run(repo.mainPath, ["remote"], { quiet: true })).stdout.trim();
+      if (remotes) {
+        const fetched = await git.run(repo.mainPath, ["fetch", "--prune"], { timeoutMs: 180_000 });
+        if (fetched.code !== 0) {
+          void vscode.window
+            .showWarningMessage(`Branch Reaper: git fetch failed in ${repo.name}, using the remote branches known locally.`, "Show Log")
+            .then((action) => action && this.log.show());
+        }
+      }
+    }
+  }
+
   /** `Branch Reaper: Clean Up Merged Branches`. */
   async cleanUpMerged(): Promise<ReapSummary | undefined> {
     const config = settings();
-    const git = await this.model.git();
     const snapshots = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: "Branch Reaper", cancellable: false },
       async (progress) => {
         const repos = await this.model.repos();
         if (config.fetch) {
-          for (const repo of repos) {
-            progress.report({ message: `Fetching ${repo.name}…` });
-            const remotes = (await git.run(repo.mainPath, ["remote"], { quiet: true })).stdout.trim();
-            if (remotes) {
-              const fetched = await git.run(repo.mainPath, ["fetch", "--prune"], { timeoutMs: 180_000 });
-              if (fetched.code !== 0) {
-                void vscode.window.showWarningMessage(`Branch Reaper: git fetch failed in ${repo.name}, using the remote branches known locally. See the log for details.`);
-              }
-            }
-          }
+          await this.fetch(repos, (message) => progress.report({ message }));
         }
         progress.report({ message: "Finding merged branches…" });
         return this.model.snapshots(repos);

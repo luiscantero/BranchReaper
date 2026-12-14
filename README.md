@@ -71,7 +71,8 @@ or terminal that still used it, and only then deleting the branch.
     with its trash button, or select several with `Ctrl+click` (`Cmd+click` on macOS) and choose
     *Delete Branch (incl. Worktrees)* in the context menu.
   - Inline buttons delete a single branch or open a worktree in a new window; the toolbar also
-    has *Clean Up Merged Branches* and *Refresh*.
+    has *Clean Up Merged Branches* and *Refresh*, which runs `git fetch --prune` first so that
+    pull requests merged since the last fetch show up as merged.
 
   ![Tooltip with the full branch name, its upstream and its locked worktree](images/tooltip.png)
 
@@ -143,7 +144,7 @@ extension, so branch names are never interpreted by a shell.
 | `Branch Reaper: Check All Merged Branches` / `Uncheck All Branches` | Check or uncheck branches in the view. |
 | `Branch Reaper: Clean Up Merged Branches` | Fetch, then delete merged, squash-merged and gone branches. |
 | `Delete Branch (incl. Worktrees)` | Context menu of the Branches & Worktrees view and of repositories in the Source Control Repositories view. |
-| `Branch Reaper: Refresh` | Refresh the Branches & Worktrees view. |
+| `Branch Reaper: Refresh` | Run `git fetch --prune`, then refresh the Branches & Worktrees view. |
 | `Branch Reaper: Show Log` | Show the git commands that ran and their output. |
 
 ## Limitations
