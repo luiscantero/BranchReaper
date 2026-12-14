@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+- *Refresh* in the Branches & Worktrees view runs `git fetch --prune` first, so pull requests merged since the last fetch show up as merged. Refreshes after changes in the window stay local.
+
 ## 0.2.5
 
 - The Branches & Worktrees view keeps its items while it reloads and swaps them once the new list is ready, so a Delete click during a refresh (for example right after the window opens) no longer opens the branch picker instead.
