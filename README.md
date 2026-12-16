@@ -73,6 +73,11 @@ or terminal that still used it, and only then deleting the branch.
   - Inline buttons delete a single branch or open a worktree in a new window; the toolbar also
     has *Clean Up Merged Branches* and *Refresh*, which runs `git fetch --prune` first so that
     pull requests merged since the last fetch show up as merged.
+  - **Double-click a branch** (or choose *Switch to Branch* in its context menu) to check it out
+    in this window's worktree of the repository with `git switch`. As usual, git refuses when
+    uncommitted changes would be overwritten and carries other changes over. A branch that is
+    checked out in another worktree cannot be checked out twice, so you are offered to open that
+    worktree in a new window instead. Double-click a worktree to open it in a new window.
 
   ![Tooltip with the full branch name, its upstream and its locked worktree](images/tooltip.png)
 
@@ -144,6 +149,7 @@ extension, so branch names are never interpreted by a shell.
 | `Branch Reaper: Check All Merged Branches` / `Uncheck All Branches` | Check or uncheck branches in the view. |
 | `Branch Reaper: Clean Up Merged Branches` | Fetch, then delete merged, squash-merged and gone branches. |
 | `Delete Branch (incl. Worktrees)` | Context menu of the Branches & Worktrees view and of repositories in the Source Control Repositories view. |
+| `Switch to Branch` | Context menu of a branch in the Branches & Worktrees view (or double-click the branch): `git switch` in this window's worktree. |
 | `Branch Reaper: Refresh` | Run `git fetch --prune`, then refresh the Branches & Worktrees view. |
 | `Branch Reaper: Show Log` | Show the git commands that ran and their output. |
 

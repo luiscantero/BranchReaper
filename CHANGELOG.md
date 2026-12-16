@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Double-click a branch in the Branches & Worktrees view, or choose *Switch to Branch* in its context menu, to check it out in this window's worktree (`git switch`; git refuses when uncommitted changes would be overwritten). For a branch checked out in another worktree, you are offered to open that worktree in a new window. Double-click a worktree to open it in a new window.
+- Branches with worktrees now expand only with their arrow, since a click on the item is part of a double-click.
+
 ## 0.2.6
 
 - *Refresh* in the Branches & Worktrees view runs `git fetch --prune` first, so pull requests merged since the last fetch show up as merged. Refreshes after changes in the window stay local.

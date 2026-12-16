@@ -2,13 +2,13 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { compareByAge, describeStatus, isMergedStatus, isSafelyMerged, relativeAge } from "./branches";
 import { Logger } from "./git";
-import { BranchEntry, Model, settings } from "./model";
-import { pathKey, shortPath } from "./paths";
-import { branchName } from "./porcelain";
+import { BranchEntry, Model, settings, windowFolders } from "./model";
+import { isInside, nativePath, pathKey, shortPath } from "./paths";
+import { Worktree, branchName } from "./porcelain";
 import { DeletionPlan, remoteLabel } from "./plan";
 import { RepoInfo, RepoSnapshot } from "./repo";
 import { ReapResult, ReapSummary, reapBranch, summarize } from "./reaper";
-import { OtherWindow, WindowCoordinator, releaseInThisWindow } from "./windows";
+import { OtherWindow, WindowCoordinator, getGitApi, releaseInThisWindow } from "./windows";
 
 export interface Job {
   repo: RepoInfo;
@@ -22,6 +22,15 @@ export interface DeleteBranchArgs {
   /** Several branches, deleted after one confirmation. */
   branches?: string[];
 }
+
+export interface SwitchBranchArgs {
+  /** Any folder inside the repository. Defaults to the only repository of the window. */
+  repository?: string;
+  branch: string;
+}
+
+/** `current`: already checked out; `elsewhere`: checked out in another worktree, so git refuses. */
+export type SwitchResult = "switched" | "current" | "elsewhere" | "failed";
 
 const MAX_DETAIL_LINES = 40;
 
@@ -55,6 +64,84 @@ export class Actions {
     }
     const entries = await this.pickBranches();
     return entries.length > 0 ? this.deleteEntries(entries) : undefined;
+  }
+
+  /**
+   * Checks out the branch in this window's worktree of the repository with `git switch`, which
+   * refuses when uncommitted changes would be overwritten and carries the other changes over.
+   */
+  async switchBranch(args: SwitchBranchArgs): Promise<SwitchResult | undefined> {
+    const repo = args.repository ? await this.model.repoFor(args.repository) : (await this.model.repos())[0];
+    if (!repo) {
+      void vscode.window.showErrorMessage("Branch Reaper: no git repository found.");
+      return undefined;
+    }
+    const snapshot = await this.model.snapshot(repo);
+    const { branch } = args;
+    if (!snapshot.branches.some((b) => b.name === branch)) {
+      void vscode.window.showErrorMessage(`Branch Reaper: there is no local branch "${branch}" in ${repo.name}.`);
+      return undefined;
+    }
+    const target = await this.pickWindowWorktree(snapshot);
+    if (!target) {
+      return undefined;
+    }
+    const ref = `refs/heads/${branch}`;
+    if (target.branch === ref) {
+      void vscode.window.setStatusBarMessage(`$(check) Branch Reaper: ${shortPath(target.path)} is already on ${branch}.`, 5000);
+      return "current";
+    }
+    const elsewhere = snapshot.worktrees.find((w) => w.branch === ref && !w.prunable);
+    if (elsewhere) {
+      const open = "Open Worktree in New Window";
+      void vscode.window
+        .showInformationMessage(`Branch Reaper: ${branch} is checked out in the worktree ${path.normalize(elsewhere.path)}, so it cannot be checked out here too.`, open)
+        .then((action) => action && vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(path.normalize(elsewhere.path)), { forceNewWindow: true }));
+      return "elsewhere";
+    }
+    const git = await this.model.git();
+    const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Switching to ${branch}…` }, () =>
+      git.run(target.path, ["switch", branch]),
+    );
+    this.onChanged([]);
+    if (result.code !== 0) {
+      void vscode.window
+        .showErrorMessage(`Branch Reaper: could not switch to ${branch}. ${(result.stderr || result.stdout).trim()}`, "Show Log")
+        .then((action) => action && this.log.show());
+      return "failed";
+    }
+    void vscode.window.setStatusBarMessage(`$(check) Branch Reaper: switched ${shortPath(target.path)} to ${branch}.`, 5000);
+    return "switched";
+  }
+
+  /** The worktree of the repository open in this window; asks when several are. */
+  private async pickWindowWorktree(snapshot: RepoSnapshot): Promise<Worktree | undefined> {
+    const api = await getGitApi();
+    const dirs = [...(api?.repositories ?? []).map((r) => r.rootUri.fsPath), ...windowFolders().map((f) => f.path)];
+    const usable = snapshot.worktrees.filter((w) => !w.bare && !w.prunable);
+    const found = new Map<string, Worktree>();
+    for (const dir of dirs) {
+      // The deepest one: linked worktrees may be nested inside the main worktree.
+      const worktree = usable
+        .filter((w) => isInside(dir, nativePath(w.path)))
+        .sort((a, b) => b.path.length - a.path.length)[0];
+      if (worktree) {
+        found.set(pathKey(worktree.path), { ...worktree, path: nativePath(worktree.path) });
+      }
+    }
+    const list = [...found.values()];
+    if (list.length === 0) {
+      void vscode.window.showErrorMessage(`Branch Reaper: no worktree of ${snapshot.repo.name} is open in this window.`);
+      return undefined;
+    }
+    if (list.length === 1) {
+      return list[0];
+    }
+    const picked = await vscode.window.showQuickPick(
+      list.map((w) => ({ label: `$(folder) ${path.basename(w.path)}`, description: [branchName(w.branch) ?? "detached", w.path].join(" · "), worktree: w })),
+      { title: "Branch Reaper: Switch Which Worktree?" },
+    );
+    return picked?.worktree;
   }
 
   /** Context menu of a repository in the Source Control Repositories view. */

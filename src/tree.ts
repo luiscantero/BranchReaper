@@ -2,6 +2,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { compareByAge, describeStatus, isSafelyMerged, relativeAge, shortBranchLabels } from "./branches";
 import { BranchEntry, Model } from "./model";
+import { pathKey } from "./paths";
 import { Worktree, branchName } from "./porcelain";
 import { RepoSnapshot } from "./repo";
 
@@ -21,6 +22,24 @@ const GROUP_LABELS: Record<GroupKind, string> = {
 };
 
 const entryKey = (entry: BranchEntry) => `${entry.snapshot.repo.key}\0${entry.branch.name}`;
+
+/**
+ * Runs on every click (and Enter) on a branch or worktree; tree views have no double-click
+ * event, so `extension.ts` acts on the second click on the same item.
+ */
+export const OPEN_ITEM_COMMAND = "branchReaper.openItem";
+
+/** Identifies an item across refreshes, which recreate the nodes. */
+export function nodeKey(node: Node): string | undefined {
+  switch (node.kind) {
+    case "branch":
+      return `branch\0${entryKey(node.entry)}`;
+    case "worktree":
+      return `worktree\0${pathKey(node.worktree.path)}`;
+    default:
+      return undefined;
+  }
+}
 
 export class BranchTree implements vscode.TreeDataProvider<Node> {
   private readonly changed = new vscode.EventEmitter<Node | undefined>();
@@ -232,6 +251,7 @@ export class BranchTree implements vscode.TreeDataProvider<Node> {
         }
         item.tooltip = tooltip;
         item.contextValue = "plan" in entry.result ? "branch.deletable" : "branch.protected";
+        item.command = { command: OPEN_ITEM_COMMAND, title: "Switch to Branch", arguments: [node] };
         // Only merged branches get a checkbox; unmerged ones are selected with Ctrl+click on purpose.
         if ("plan" in entry.result && isSafelyMerged(entry.result.plan.status)) {
           item.checkboxState = this.checked.has(entryKey(entry)) ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;
@@ -249,6 +269,9 @@ export class BranchTree implements vscode.TreeDataProvider<Node> {
         item.tooltip = `${dir}${worktree.lockReason ? `\nLocked: ${worktree.lockReason}` : worktree.locked ? "\nLocked" : ""}`;
         item.resourceUri = vscode.Uri.file(dir);
         item.contextValue = worktree.prunable ? "worktree.missing" : "worktree";
+        if (!worktree.prunable) {
+          item.command = { command: OPEN_ITEM_COMMAND, title: "Open Worktree in New Window", arguments: [node] };
+        }
         return item;
       }
       case "message":

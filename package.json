@@ -81,6 +81,17 @@
         "category": "Branch Reaper"
       },
       {
+        "command": "branchReaper.switchBranch",
+        "title": "Switch to Branch",
+        "category": "Branch Reaper",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "branchReaper.openItem",
+        "title": "Open Item",
+        "category": "Branch Reaper"
+      },
+      {
         "command": "branchReaper.refresh",
         "title": "Refresh",
         "category": "Branch Reaper",
@@ -134,6 +145,14 @@
         {
           "command": "branchReaper.revealWorktree",
           "when": "false"
+        },
+        {
+          "command": "branchReaper.switchBranch",
+          "when": "false"
+        },
+        {
+          "command": "branchReaper.openItem",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -174,6 +193,11 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "branchReaper.switchBranch",
+          "when": "view == branchReaper.branches && viewItem =~ /^branch\\./",
+          "group": "0_switch@1"
+        },
         {
           "command": "branchReaper.deleteBranchItem",
           "when": "view == branchReaper.branches && viewItem =~ /^branch\\.deletable/",

@@ -1,9 +1,13 @@
 import * as path from "path";
 import * as vscode from "vscode";
-import { Actions, DeleteBranchArgs } from "./actions";
+import { Actions, DeleteBranchArgs, SwitchBranchArgs } from "./actions";
 import { Model } from "./model";
-import { BranchTree, Node } from "./tree";
+import { BranchTree, Node, OPEN_ITEM_COMMAND, nodeKey } from "./tree";
 import { GitRepositoryApi, WindowCoordinator, getGitApi } from "./windows";
+
+/** Two clicks on the same item within this time are a double-click (the Windows default). */
+const DOUBLE_CLICK_MS = 500;
+let lastClick: { key: string; at: number } | undefined;
 
 /** `<user data>/User/globalStorage`, where VS Code keeps `storage.json` (also with profiles). */
 function userGlobalStorage(context: vscode.ExtensionContext): string | undefined {
@@ -142,6 +146,32 @@ export async function activate(context: vscode.ExtensionContext) {
       if (node?.kind === "worktree") {
         void vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(path.normalize(node.worktree.path)), { forceNewWindow: true });
       }
+    }),
+    vscode.commands.registerCommand(
+      "branchReaper.switchBranch",
+      guard(async (arg?: Node | SwitchBranchArgs) => {
+        if (arg && "kind" in arg) {
+          return arg.kind === "branch" ? actions.switchBranch({ repository: arg.entry.snapshot.repo.mainPath, branch: arg.entry.branch.name }) : undefined;
+        }
+        if (arg?.branch) {
+          return actions.switchBranch(arg);
+        }
+        void vscode.window.setStatusBarMessage("$(sync) Branch Reaper: the list was being updated, try again.", 5000);
+        return undefined;
+      }),
+    ),
+    vscode.commands.registerCommand(OPEN_ITEM_COMMAND, (node?: Node) => {
+      const key = node && nodeKey(node);
+      const now = Date.now();
+      // With this setting VS Code itself runs item commands only on double-click.
+      const opensOnDoubleClick = vscode.workspace.getConfiguration("workbench.list").get("openMode") === "doubleClick";
+      const double = !!key && (opensOnDoubleClick || (lastClick?.key === key && now - lastClick.at <= DOUBLE_CLICK_MS));
+      // A third click starts over instead of switching again.
+      lastClick = double || !key ? undefined : { key, at: now };
+      if (!double || !node) {
+        return undefined;
+      }
+      return vscode.commands.executeCommand(node.kind === "branch" ? "branchReaper.switchBranch" : "branchReaper.revealWorktree", node);
     }),
     vscode.commands.registerCommand("branchReaper.showLog", () => log.show()),
   );

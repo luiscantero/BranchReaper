@@ -270,3 +270,55 @@ suite("Branch Reaper: delete branch", () => {
     }
   });
 });
+
+suite("Branch Reaper: switch branch", () => {
+  const head = () => git(repo, "symbolic-ref", "HEAD");
+  const switchTo = (branch: string) => vscode.commands.executeCommand<string | undefined>("branchReaper.switchBranch", { repository: repo, branch });
+
+  teardown(() => {
+    git(repo, "checkout", "-q", "-f", "main");
+  });
+
+  test("switches this window's worktree to the branch and back", async () => {
+    git(repo, "branch", "switch/target");
+
+    assert.strictEqual(await switchTo("switch/target"), "switched");
+    assert.strictEqual(head(), "refs/heads/switch/target");
+    assert.strictEqual(await switchTo("switch/target"), "current");
+    assert.strictEqual(await switchTo("main"), "switched");
+    assert.strictEqual(head(), "refs/heads/main");
+  });
+
+  test("switches on the second click on the same branch item", async () => {
+    git(repo, "branch", "switch/clicked");
+    const node = { kind: "branch", entry: { snapshot: { repo: { key: repo, mainPath: repo } }, branch: { name: "switch/clicked" } } };
+
+    assert.strictEqual(await vscode.commands.executeCommand("branchReaper.openItem", node), undefined);
+    assert.strictEqual(head(), "refs/heads/main");
+    assert.strictEqual(await vscode.commands.executeCommand("branchReaper.openItem", node), "switched");
+    assert.strictEqual(head(), "refs/heads/switch/clicked");
+  });
+
+  test("keeps the branch when uncommitted changes would be overwritten", async () => {
+    git(repo, "switch", "-q", "-c", "switch/conflict");
+    write(path.join(repo, "README.md"), "changed on the branch\n");
+    git(repo, "commit", "-q", "-am", "change README");
+    git(repo, "switch", "-q", "main");
+    write(path.join(repo, "README.md"), "uncommitted\n");
+
+    assert.strictEqual(await switchTo("switch/conflict"), "failed");
+    assert.strictEqual(head(), "refs/heads/main");
+    assert.strictEqual(fs.readFileSync(path.join(repo, "README.md"), "utf8"), "uncommitted\n");
+  });
+
+  test("does not switch to a branch checked out in another worktree", async () => {
+    const wt = path.join(worktreesDir, "switch-elsewhere");
+    git(repo, "worktree", "add", "-q", "-b", "switch/elsewhere", wt);
+    try {
+      assert.strictEqual(await switchTo("switch/elsewhere"), "elsewhere");
+      assert.strictEqual(head(), "refs/heads/main");
+    } finally {
+      git(repo, "worktree", "remove", "--force", wt);
+    }
+  });
+});
