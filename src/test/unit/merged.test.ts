@@ -175,6 +175,17 @@ suite("merged detection", () => {
       git(repo, "checkout", "-q", "--detach", "origin/release/1.0");
       git(repo, "merge", "-q", "--no-ff", "-m", "Merge fix", "into-release");
       git(repo, "push", "-q", "origin", "HEAD:release/1.0");
+      // tracks-release: created from origin/release/1.0 (so it tracks it), squash-merged into it,
+      // then the release branch moved on.
+      git(repo, "fetch", "-q");
+      git(repo, "checkout", "-q", "-b", "tracks-release", "--track", "origin/release/1.0");
+      commit(repo, "tracked.txt", "t\n", "release-only fix");
+      git(repo, "checkout", "-q", "--detach", "origin/release/1.0");
+      git(repo, "merge", "-q", "--squash", "tracks-release");
+      git(repo, "commit", "-q", "-m", "Release-only fix (#6)");
+      commit(repo, "after.txt", "a\n", "later release work");
+      git(repo, "push", "-q", "origin", "HEAD:release/1.0");
+      git(repo, "fetch", "-q");
       git(repo, "checkout", "-q", "main");
       // fresh: just created, no commits of its own.
       git(repo, "branch", "fresh");
@@ -203,6 +214,7 @@ suite("merged detection", () => {
         gone: "gone",
         "into-preview": "squashMerged",
         "into-release": "merged",
+        "tracks-release": "squashMerged",
         main: "merged",
         merged: "merged",
         // The local preview branch lags behind origin/preview; it is not "merged" into itself.
@@ -212,7 +224,7 @@ suite("merged detection", () => {
         squashed: "squashMerged",
         unmerged: "unmerged",
       });
-      assert.deepStrictEqual(Object.fromEntries(withSquash.mergedInto), { "into-preview": "preview", "into-release": "release/1.0" });
+      assert.deepStrictEqual(Object.fromEntries(withSquash.mergedInto), { "into-preview": "preview", "into-release": "release/1.0", "tracks-release": "release/1.0" });
       const withoutSquash = await loadSnapshot(gitRunner, info, { detectSquashMerged: false, targetBranches });
       assert.strictEqual(withoutSquash.statuses.get("squashed"), "unmerged");
       assert.strictEqual(withoutSquash.statuses.get("into-preview"), "unmerged");

@@ -282,10 +282,13 @@ export async function loadSnapshot(git: Git, repo: RepoInfo, options: LoadOption
   const mergedInto = new Map<string, string>();
   if (base) {
     const targets = await findTargets(git, cwd, base, options.targetBranches);
-    // A branch is never compared with its own upstream or a target of the same name (except the
-    // default branch, as before: the local main is merged when origin/main contains it).
+    // A local copy of a target (same name, or tracking it without commits of its own) is not
+    // compared with it, except the default branch: the local main is merged when origin/main
+    // contains it. A branch created from a target (`git checkout -b x origin/release/1.5`) tracks
+    // it, but once it has commits of its own it is a feature branch for that target.
     const comparable = (branch: BranchRef, target: TargetBranch) =>
-      target.ref === base.ref || (target.ref !== branch.upstream && target.name.toLowerCase() !== branch.name.toLowerCase());
+      target.ref === base.ref ||
+      ((target.ref !== branch.upstream || !!branch.ahead) && target.name.toLowerCase() !== branch.name.toLowerCase());
     const record = (branch: BranchRef, target: TargetBranch) => {
       if (target.ref !== base.ref && !mergedInto.has(branch.name)) {
         mergedInto.set(branch.name, target.name);
