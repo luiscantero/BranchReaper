@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.7
+
+- Branches created from a target branch (`git checkout -b fix origin/release/1.5`, which makes the release branch their upstream) are detected as merged into it once they have commits of their own. Before, a branch was never compared with its upstream.
+
 ## 0.3.0
 
 - Double-click a branch in the Branches & Worktrees view, or choose *Switch to Branch* in its context menu, to check it out in this window's worktree (`git switch`; git refuses when uncommitted changes would be overwritten). For a branch checked out in another worktree, you are offered to open that worktree in a new window. Double-click a worktree to open it in a new window.
