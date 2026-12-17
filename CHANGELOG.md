@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.7
+## 0.3.1
 
 - Branches created from a target branch (`git checkout -b fix origin/release/1.5`, which makes the release branch their upstream) are detected as merged into it once they have commits of their own. Before, a branch was never compared with its upstream.
 
